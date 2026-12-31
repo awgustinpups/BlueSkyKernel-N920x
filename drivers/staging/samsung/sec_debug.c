@@ -519,7 +519,7 @@ void sec_debug_panic_handler(void *buf, bool dump)
 	if (dump) {
 #if 0
 		sec_debug_dump_all_task();
-		show_state_filter(TASK_STATE_MAX);
+		/* show_state_filter(TASK_STATE_MAX); */
 #endif
 		sec_debug_dump_cpu_stat();
 		debug_show_all_locks();

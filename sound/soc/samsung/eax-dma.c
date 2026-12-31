@@ -175,6 +175,11 @@ static void eax_adma_alloc_buf(void)
 
 	di.dma_buf = dma_alloc_coherent(di.cpu_dai->dev,
 				size, &di.dma_start, GFP_KERNEL);
+	if (!di.dma_buf) {
+		pr_err("%s: failed to allocate dma buffer\n", __func__);
+		di.dma_start = 0;
+		return;
+	}
 	iommu_map(domain, 0x48000000, di.dma_start, size, 0);
 	di.dma_start = 0x48000000;
 #else
@@ -191,8 +196,12 @@ static void eax_adma_free_buf(void)
 	size_t size = 128 * 1024;
 	struct iommu_domain *domain = lpass_get_iommu_domain();
 
-	dma_free_coherent(di.cpu_dai->dev, size, (void *)di.dma_buf, di.dma_start);
-	iommu_unmap(domain, 0x48000000, size);
+	if (di.dma_buf && di.cpu_dai && di.cpu_dai->dev) {
+		dma_free_coherent(di.cpu_dai->dev, size, (void *)di.dma_buf, di.dma_start);
+		if (domain)
+			iommu_unmap(domain, 0x48000000, size);
+		di.dma_buf = NULL;
+	}
 	di.dma_start = 0;
 #else
 	size_t size = 480 * DMA_PERIOD_CNT; /* default: 16bit 2ch */

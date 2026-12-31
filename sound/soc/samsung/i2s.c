@@ -1461,17 +1461,76 @@ static int samsung_i2s_dai_remove(struct snd_soc_dai *dai)
 {
 	struct i2s_dai *i2s = snd_soc_dai_get_drvdata(dai);
 	struct i2s_dai *other = i2s->pri_dai ? : i2s->sec_dai;
+	struct device *pm_dev = (i2s->pri_dai && i2s->pri_dai->pdev) ?
+				&i2s->pri_dai->pdev->dev :
+				(i2s->pdev ? &i2s->pdev->dev : NULL);
 
 	if (!other || !other->clk) {
+		if (i2s->addr) {
+			if (i2s->quirks & QUIRK_NEED_RSTCLR) {
+				bool pm_on = false;
+				bool can_rstclr = true;
 
-		if (i2s->quirks & QUIRK_NEED_RSTCLR)
-			writel(0, i2s->addr + I2SCON);
+				if (pm_dev && pm_runtime_enabled(pm_dev)) {
+					int pm_ret = pm_runtime_get_sync(pm_dev);
 
-		clk_put(i2s->clk);
-		clk_put(i2s->opclk0);
-		clk_put(i2s->opclk1);
+					pm_on = true;
+					if (pm_ret < 0)
+						can_rstclr = false;
+				}
+				if (can_rstclr &&
+				    !IS_ERR_OR_NULL(i2s->clk) &&
+				    !IS_ERR_OR_NULL(i2s->opclk0) &&
+				    !IS_ERR_OR_NULL(i2s->opclk1)) {
+					int c0 = clk_prepare_enable(i2s->opclk0);
+					int c1 = clk_prepare_enable(i2s->opclk1);
+					int ck = clk_prepare_enable(i2s->clk);
 
-		iounmap(i2s->addr);
+					if (!c0 && !c1 && !ck)
+						writel(0, i2s->addr + I2SCON);
+
+					if (!ck)
+						clk_disable_unprepare(i2s->clk);
+					if (!c1)
+						clk_disable_unprepare(i2s->opclk1);
+					if (!c0)
+						clk_disable_unprepare(i2s->opclk0);
+				}
+				if (pm_on)
+					pm_runtime_put_sync(pm_dev);
+			}
+
+			iounmap(i2s->addr);
+			i2s->addr = NULL;
+		}
+
+		if (!IS_ERR_OR_NULL(i2s->clk))
+			clk_put(i2s->clk);
+		if (!IS_ERR_OR_NULL(i2s->opclk0))
+			clk_put(i2s->opclk0);
+		if (!IS_ERR_OR_NULL(i2s->opclk1))
+			clk_put(i2s->opclk1);
+
+		i2s->opclk0 = NULL;
+		i2s->opclk1 = NULL;
+		if (i2s->pri_dai) {
+			i2s->pri_dai->addr = NULL;
+			i2s->pri_dai->opclk0 = NULL;
+			i2s->pri_dai->opclk1 = NULL;
+		}
+		if (i2s->sec_dai) {
+			i2s->sec_dai->addr = NULL;
+			i2s->sec_dai->opclk0 = NULL;
+			i2s->sec_dai->opclk1 = NULL;
+		}
+#ifdef CONFIG_SND_SAMSUNG_COMPR
+		if (i2s->compr_dai) {
+			i2s->compr_dai->addr = NULL;
+			i2s->compr_dai->clk = NULL;
+			i2s->compr_dai->opclk0 = NULL;
+			i2s->compr_dai->opclk1 = NULL;
+		}
+#endif
 	}
 
 	i2s->clk = NULL;
